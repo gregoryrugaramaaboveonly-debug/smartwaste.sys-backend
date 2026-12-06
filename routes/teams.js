@@ -13,20 +13,31 @@ router.get("/", protect, async (req, res) => {
   }
 });
 
-// POST a new team (THIS IS THE MISSING PIECE)
+// POST a new team
 router.post("/", protect, async (req, res) => {
   try {
     const { team_name, district, team_status } = req.body;
     const newTeam = new CollectionTeam({
       team_name,
       district,
-      team_status
+      team_status: team_status || "Active"
     });
     await newTeam.save();
     res.status(201).json(newTeam);
   } catch (err) {
     console.log("TEAM SAVE ERROR:", err);
     res.status(500).json({ error: "Failed to create team" });
+  }
+});
+
+// DELETE a team
+router.delete("/:id", protect, async (req, res) => {
+  try {
+    const team = await CollectionTeam.findByIdAndDelete(req.params.id);
+    if (!team) return res.status(404).json({ error: "Team not found" });
+    res.json({ message: "Team deleted successfully" });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to delete team" });
   }
 });
 
