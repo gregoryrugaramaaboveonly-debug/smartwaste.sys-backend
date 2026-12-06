@@ -5,11 +5,8 @@ const cors = require("cors");
 
 const app = express();
 
-// Middleware (Only allowing your active Vercel link)
-
-app.use(cors({
-  origin: "https://smartwaste-sys-frontend.vercel.app"
-}));
+// Middleware (Allows all connections to fix the CORS block)
+app.use(cors());
 app.use(express.json());
 
 // Import routes
