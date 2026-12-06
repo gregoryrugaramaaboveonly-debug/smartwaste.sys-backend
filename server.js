@@ -6,6 +6,7 @@ const cors = require("cors");
 const app = express();
 
 // Middleware (Only allowing your active Vercel link)
+
 app.use(cors({
   origin: "https://smartwaste-sys-frontend.vercel.app"
 }));
