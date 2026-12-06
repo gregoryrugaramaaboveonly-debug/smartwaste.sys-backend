@@ -28,6 +28,7 @@ router.post("/login", async (req, res) => {
       user: { id: user._id, name: user.name, role: user.role }
     });
   } catch (err) {
+    console.log("LOGIN ERROR:", err); // This prints the real error to Render Logs
     res.status(500).json({ error: "Server error during login" });
   }
 });
@@ -53,6 +54,7 @@ router.post("/register", async (req, res) => {
     await newUser.save();
     res.status(201).json({ message: "User registered successfully" });
   } catch (err) {
+    console.log("REGISTER ERROR:", err); // Added here too just in case
     res.status(500).json({ error: "Server error during registration" });
   }
 });
@@ -75,6 +77,7 @@ router.put("/change-password", protect, async (req, res) => {
 
     res.json({ message: "Password updated successfully" });
   } catch (err) {
+    console.log("PASSWORD CHANGE ERROR:", err); // Added here too
     res.status(500).json({ error: "Server error changing password" });
   }
 });
