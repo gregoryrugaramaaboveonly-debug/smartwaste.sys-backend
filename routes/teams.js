@@ -26,7 +26,8 @@ router.post("/", protect, async (req, res) => {
     res.status(201).json(newTeam);
   } catch (err) {
     console.log("TEAM SAVE ERROR:", err);
-    res.status(500).json({ error: "Failed to create team" });
+    // Send the ACTUAL error message to the frontend
+    res.status(500).json({ error: err.message || "Failed to create team", fullError: err }); 
   }
 });
 
