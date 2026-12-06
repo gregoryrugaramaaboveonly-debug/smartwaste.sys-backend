@@ -16,18 +16,30 @@ router.get("/", protect, async (req, res) => {
 // POST a new team
 router.post("/", protect, async (req, res) => {
   try {
-    const { team_name, district, team_status } = req.body;
+    const { 
+      team_name, 
+      service_provider, 
+      contact_number, 
+      operating_district, 
+      vehicle_registration 
+    } = req.body;
+    
     const newTeam = new CollectionTeam({
+      _id: "TEAM" + Date.now(), // Automatically generate an ID
       team_name,
-      district,
-      team_status: team_status || "Active"
+      service_provider,
+      contact_number,
+      operating_district,
+      vehicle_registration,
+      team_status: "Active"
     });
+    
     await newTeam.save();
     res.status(201).json(newTeam);
   } catch (err) {
     console.log("TEAM SAVE ERROR:", err);
-    // Send the ACTUAL error message to the frontend
-    res.status(500).json({ error: err.message || "Failed to create team", fullError: err }); 
+    // Send the exact error message back to the frontend for debugging
+    res.status(500).json({ error: err.message || "Failed to create team" }); 
   }
 });
 
