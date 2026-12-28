@@ -7,7 +7,12 @@ const teamSchema = new mongoose.Schema({
   contact_number: String,
   operating_district: String,
   vehicle_registration: String,
-  team_status: String
+  team_status: {
+    type: String,
+    // Only these three statuses are allowed now
+    enum: ["Active", "Standby", "Maintenance"],
+    default: "Active"
+  }
 });
 
 module.exports = mongoose.model("CollectionTeam", teamSchema, "collection_teams");
