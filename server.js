@@ -5,32 +5,8 @@ const cors = require("cors");
 
 const app = express();
 
-// CORS configuration
-// Allows requests from local development and your deployed Netlify frontend
-const allowedOrigins = [
-  "http://localhost:5173",
-  "http://localhost:3000",
-  process.env.FRONTEND_URL // Example: https://your-site-name.netlify.app
-].filter(Boolean); // Removes any undefined values
-
-app.use(
-  cors({
-    origin: function (origin, callback) {
-      // Allow requests with no origin (like mobile apps or curl)
-      if (!origin) return callback(null, true);
-
-      // Allow if origin is in the allowed list
-      if (allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-
-      // Otherwise block the request
-      return callback(new Error("Not allowed by CORS"));
-    },
-    credentials: true,
-  })
-);
-
+// Allow all origins so Vercel frontend works without extra Render environment variables
+app.use(cors());
 app.use(express.json());
 
 // Import routes
