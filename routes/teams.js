@@ -21,17 +21,18 @@ router.post("/", protect, async (req, res) => {
       service_provider,
       contact_number,
       operating_district,
-      vehicle_registration
+      vehicle_registration,
     } = req.body;
 
     const newTeam = new CollectionTeam({
-      _id: "TEAM" + Date.now(), // Automatically generate an ID
+      _id: "TEAM" + Date.now(),
       team_name,
       service_provider,
       contact_number,
       operating_district,
       vehicle_registration,
-      team_status: "Active"
+      team_status: "Active",
+      status_note: "",
     });
 
     await newTeam.save();
@@ -42,21 +43,28 @@ router.post("/", protect, async (req, res) => {
   }
 });
 
-// PATCH update team status
-// Allows an admin to change a team between Active, Standby, and Maintenance
+// PATCH update team status and explanation note
+// Allows admin to switch between Active, Standby, and Maintenance
+// and save the issue/reason note to MongoDB
 router.patch("/:id/status", protect, async (req, res) => {
   try {
-    const { team_status } = req.body;
+    const { team_status, status_note } = req.body;
 
-    // Only allow the three valid statuses
+    // Validate status
     if (!["Active", "Standby", "Maintenance"].includes(team_status)) {
       return res.status(400).json({ error: "Invalid team status" });
     }
 
-    // Find the team and update its status
+    const updateData = { team_status };
+
+    // Save editable explanation note if provided
+    if (typeof status_note === "string") {
+      updateData.status_note = status_note;
+    }
+
     const updatedTeam = await CollectionTeam.findByIdAndUpdate(
       req.params.id,
-      { team_status },
+      updateData,
       { new: true }
     );
 

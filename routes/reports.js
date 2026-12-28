@@ -3,9 +3,15 @@ const router = express.Router();
 const { protect, requireRole } = require("../middleware/authMiddleware");
 const WasteReport = require("../models/WasteReport");
 
+// Helper to get the current user name/id from auth middleware
+const getActor = (req) => {
+  if (!req.user) return "Admin";
+  return req.user._id || req.user.id || req.user.name || "Admin";
+};
+
 // PUBLIC ROUTES (No login required, for the Citizen Map)
 
-// Fetch reports for the public map (Hides anonymous names)
+// Fetch reports for the public map (hides anonymous names)
 router.get("/public", async (req, res) => {
   try {
     const reports = await WasteReport.find();
@@ -27,7 +33,6 @@ router.post("/public", async (req, res) => {
   try {
     const { point_id, issue_type, description, reporter_name, is_anonymous } = req.body;
 
-    // Generate report ID based on current count
     const count = await WasteReport.countDocuments();
     const newId = `RPT${100 + count + 1}`;
 
@@ -42,6 +47,7 @@ router.post("/public", async (req, res) => {
       priority: "Medium",
       status: "Pending",
       upvotes: 0,
+      status_note: "",
     });
 
     await newReport.save();
@@ -68,7 +74,7 @@ router.patch("/public/:id/upvote", async (req, res) => {
 
 // ADMIN ROUTES (Login required)
 
-// GET for Admin Dashboard (Sees real names)
+// GET for Admin Dashboard (sees real names)
 router.get("/", protect, async (req, res) => {
   try {
     const reports = await WasteReport.find();
@@ -90,6 +96,7 @@ router.post("/", protect, requireRole("admin"), async (req, res) => {
       reported_at: new Date(),
       status: "Pending",
       upvotes: 0,
+      status_note: req.body.status_note || "",
     });
     await newReport.save();
     res.status(201).json(newReport);
@@ -98,15 +105,27 @@ router.post("/", protect, requireRole("admin"), async (req, res) => {
   }
 });
 
-// Admin Assign/Re-Assign
+// Admin Assign / Re-Assign
 router.patch("/:id/assign", protect, requireRole("admin", "dispatcher"), async (req, res) => {
   try {
-    const { team_id } = req.body;
+    const { team_id, status_note } = req.body;
+    const updateData = {
+      status: "Assigned",
+      assigned_team_id: team_id,
+    };
+
+    if (typeof status_note === "string") {
+      updateData.status_note = status_note;
+    }
+
     const updatedReport = await WasteReport.findByIdAndUpdate(
       req.params.id,
-      { status: "Assigned", assigned_team_id: team_id },
+      updateData,
       { new: true }
     );
+
+    if (!updatedReport) return res.status(404).json({ error: "Report not found" });
+
     res.json(updatedReport);
   } catch (err) {
     res.status(500).json({ error: "Failed to assign team" });
@@ -114,27 +133,39 @@ router.patch("/:id/assign", protect, requireRole("admin", "dispatcher"), async (
 });
 
 // Admin Manual Status Override
-// Allows an admin to manually change a report status (for example, if a team neglected it)
-// Valid statuses are Pending, Assigned, Resolved
+// Allows an admin to manually change status and add/edit the explanation note
 router.patch("/:id/status", protect, requireRole("admin"), async (req, res) => {
   try {
-    const { status } = req.body;
+    const { status, status_note } = req.body;
 
-    // Only allow valid statuses
     if (!["Pending", "Assigned", "Resolved"].includes(status)) {
       return res.status(400).json({ error: "Invalid report status" });
     }
 
-    // Find and update the report status
+    const updateData = { status };
+
+    // Save editable explanation note if provided
+    if (typeof status_note === "string") {
+      updateData.status_note = status_note;
+    }
+
+    // Record resolution timestamp and actor when resolving
+    if (status === "Resolved") {
+      updateData.resolved_at = new Date();
+      updateData.resolved_by = getActor(req);
+    } else {
+      // Clear resolution info if moved back from Resolved
+      updateData.resolved_at = null;
+      updateData.resolved_by = null;
+    }
+
     const updatedReport = await WasteReport.findByIdAndUpdate(
       req.params.id,
-      { status },
+      updateData,
       { new: true }
     );
 
-    if (!updatedReport) {
-      return res.status(404).json({ error: "Report not found" });
-    }
+    if (!updatedReport) return res.status(404).json({ error: "Report not found" });
 
     res.json(updatedReport);
   } catch (err) {
