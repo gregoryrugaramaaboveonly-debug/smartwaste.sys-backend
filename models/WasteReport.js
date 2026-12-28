@@ -13,6 +13,26 @@ const reportSchema = new mongoose.Schema({
   is_anonymous: { type: Boolean, default: false },
   upvotes: { type: Number, default: 0 },
 
+  // Logged in citizen details for admin visibility
+  reporter_user_id: {
+    type: String,
+    default: null,
+  },
+  reporter_email: {
+    type: String,
+    default: null,
+  },
+  reporter_role: {
+    type: String,
+    default: null,
+  },
+
+  // Citizen pinned location coordinates
+  location: {
+    lat: { type: Number, default: null },
+    lng: { type: Number, default: null },
+  },
+
   // Editable explanation for the current status
   status_note: {
     type: String,

@@ -2,9 +2,21 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
-const { protect } = require("../middleware/authMiddleware");
+const { protect, requireRole } = require("../middleware/authMiddleware");
 
 const router = express.Router();
+
+// GET /api/auth/users
+// Admin-only route that returns all registered users without password hashes
+router.get("/users", protect, requireRole("admin"), async (req, res) => {
+  try {
+    const users = await User.find().select("-password_hash");
+    res.json(users);
+  } catch (err) {
+    console.log("FETCH USERS ERROR:", err);
+    res.status(500).json({ error: "Failed to fetch users" });
+  }
+});
 
 // POST /api/auth/login
 router.post("/login", async (req, res) => {
@@ -25,10 +37,15 @@ router.post("/login", async (req, res) => {
     res.json({
       message: "Login successful",
       token,
-      user: { id: user._id, name: user.name, role: user.role }
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role
+      }
     });
   } catch (err) {
-    console.log("LOGIN ERROR:", err); // This prints the real error to Render Logs
+    console.log("LOGIN ERROR:", err);
     res.status(500).json({ error: "Server error during login" });
   }
 });
@@ -54,7 +71,7 @@ router.post("/register", async (req, res) => {
     await newUser.save();
     res.status(201).json({ message: "User registered successfully" });
   } catch (err) {
-    console.log("REGISTER ERROR:", err); // Added here too just in case
+    console.log("REGISTER ERROR:", err);
     res.status(500).json({ error: "Server error during registration" });
   }
 });
@@ -63,8 +80,7 @@ router.post("/register", async (req, res) => {
 router.put("/change-password", protect, async (req, res) => {
   try {
     const { oldPassword, newPassword } = req.body;
-    
-    // req.user.userId comes from the JWT middleware
+
     const user = await User.findById(req.user.userId);
     if (!user) return res.status(404).json({ error: "User not found" });
 
@@ -77,7 +93,7 @@ router.put("/change-password", protect, async (req, res) => {
 
     res.json({ message: "Password updated successfully" });
   } catch (err) {
-    console.log("PASSWORD CHANGE ERROR:", err); // Added here too
+    console.log("PASSWORD CHANGE ERROR:", err);
     res.status(500).json({ error: "Server error changing password" });
   }
 });

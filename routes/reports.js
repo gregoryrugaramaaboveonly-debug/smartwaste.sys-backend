@@ -1,7 +1,9 @@
 const express = require("express");
 const router = express.Router();
+const jwt = require("jsonwebtoken");
 const { protect, requireRole } = require("../middleware/authMiddleware");
 const WasteReport = require("../models/WasteReport");
+const User = require("../models/User");
 
 // Helper to get the current user name/id from auth middleware
 const getActor = (req) => {
@@ -11,7 +13,7 @@ const getActor = (req) => {
 
 // PUBLIC ROUTES (No login required, for the Citizen Map)
 
-// Fetch reports for the public map (hides anonymous names)
+// Fetch reports for the public map (hides anonymous names and private contact info)
 router.get("/public", async (req, res) => {
   try {
     const reports = await WasteReport.find();
@@ -20,6 +22,10 @@ router.get("/public", async (req, res) => {
       if (report.is_anonymous) {
         report.reporter_name = "Anonymous Citizen";
       }
+      // Hide private citizen contact info from public view
+      delete report.reporter_email;
+      delete report.reporter_user_id;
+      delete report.reporter_role;
       return report;
     });
     res.json(publicReports);
@@ -31,7 +37,35 @@ router.get("/public", async (req, res) => {
 // Public submission (Citizens reporting issues)
 router.post("/public", async (req, res) => {
   try {
-    const { point_id, issue_type, description, reporter_name, is_anonymous } = req.body;
+    const { point_id, issue_type, description, reporter_name, is_anonymous, lat, lng } = req.body;
+
+    let reporterUserId = null;
+    let reporterEmail = null;
+    let reporterRole = null;
+    let finalReporterName = is_anonymous ? "Anonymous Citizen" : (reporter_name || "Unknown Citizen");
+
+    // Check if the citizen is logged in by looking at the Authorization header
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      try {
+        const token = authHeader.split(" ")[1];
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+        // Look up the user in the database for full details
+        const user = await User.findById(decoded.userId);
+        if (user) {
+          reporterUserId = user._id;
+          reporterEmail = user.email;
+          reporterRole = user.role;
+          if (!is_anonymous) {
+            finalReporterName = user.name;
+          }
+        }
+      } catch (tokenErr) {
+        // If token is invalid or expired, fall back to non-logged-in behavior
+        console.log("Optional token verification failed:", tokenErr.message);
+      }
+    }
 
     const count = await WasteReport.countDocuments();
     const newId = `RPT${100 + count + 1}`;
@@ -41,18 +75,26 @@ router.post("/public", async (req, res) => {
       point_id,
       issue_type,
       description,
-      reporter_name: is_anonymous ? "Anonymous Citizen" : (reporter_name || "Unknown Citizen"),
+      reporter_name: finalReporterName,
+      reporter_user_id: reporterUserId,
+      reporter_email: reporterEmail,
+      reporter_role: reporterRole,
       is_anonymous: is_anonymous || false,
       reported_at: new Date(),
       priority: "Medium",
       status: "Pending",
       upvotes: 0,
       status_note: "",
+      location: {
+        lat: typeof lat === "number" ? lat : (lat ? Number(lat) : null),
+        lng: typeof lng === "number" ? lng : (lng ? Number(lng) : null),
+      },
     });
 
     await newReport.save();
     res.status(201).json(newReport);
   } catch (err) {
+    console.log("PUBLIC REPORT SUBMIT ERROR:", err);
     res.status(500).json({ error: "Failed to submit report" });
   }
 });
@@ -74,7 +116,7 @@ router.patch("/public/:id/upvote", async (req, res) => {
 
 // ADMIN ROUTES (Login required)
 
-// GET for Admin Dashboard (sees real names)
+// GET for Admin Dashboard (sees real names and full citizen details)
 router.get("/", protect, async (req, res) => {
   try {
     const reports = await WasteReport.find();
@@ -133,7 +175,6 @@ router.patch("/:id/assign", protect, requireRole("admin", "dispatcher"), async (
 });
 
 // Admin Manual Status Override
-// Allows an admin to manually change status and add/edit the explanation note
 router.patch("/:id/status", protect, requireRole("admin"), async (req, res) => {
   try {
     const { status, status_note } = req.body;
@@ -144,17 +185,14 @@ router.patch("/:id/status", protect, requireRole("admin"), async (req, res) => {
 
     const updateData = { status };
 
-    // Save editable explanation note if provided
     if (typeof status_note === "string") {
       updateData.status_note = status_note;
     }
 
-    // Record resolution timestamp and actor when resolving
     if (status === "Resolved") {
       updateData.resolved_at = new Date();
       updateData.resolved_by = getActor(req);
     } else {
-      // Clear resolution info if moved back from Resolved
       updateData.resolved_at = null;
       updateData.resolved_by = null;
     }
