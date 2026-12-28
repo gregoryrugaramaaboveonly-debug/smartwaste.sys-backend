@@ -5,7 +5,7 @@ const CollectionSchedule = require("../models/CollectionSchedule");
 const WasteReport = require("../models/WasteReport");
 const CollectionPoint = require("../models/CollectionPoint");
 
-// Helper to get the current user name/id from the auth middleware
+// Helper to get the current user name or id from auth middleware
 const getActor = (req) => {
   if (!req.user) return "Admin";
   return req.user._id || req.user.id || req.user.name || "Admin";
@@ -22,6 +22,26 @@ router.get("/", protect, async (req, res) => {
   }
 });
 
+// GET active workload per team
+// Returns a list of teams with how many active schedules they currently have
+router.get("/workload", protect, async (req, res) => {
+  try {
+    const schedules = await CollectionSchedule.find({
+      schedule_status: { $in: ["Assigned", "In Progress"] },
+    });
+
+    const counts = {};
+    schedules.forEach((s) => {
+      counts[s.team_id] = (counts[s.team_id] || 0) + 1;
+    });
+
+    res.json(counts);
+  } catch (err) {
+    console.log("WORKLOAD ERROR:", err);
+    res.status(500).json({ error: "Failed to fetch workload" });
+  }
+});
+
 // POST a new schedule
 router.post("/", protect, async (req, res) => {
   try {
@@ -35,6 +55,19 @@ router.post("/", protect, async (req, res) => {
       schedule_status,
       status_note,
     } = req.body;
+
+    // Prevent duplicate active schedules for the same report
+    if (report_id) {
+      const existing = await CollectionSchedule.findOne({
+        report_id,
+        schedule_status: { $in: ["Assigned", "In Progress"] },
+      });
+      if (existing) {
+        return res.status(400).json({
+          error: "An active schedule already exists for this report",
+        });
+      }
+    }
 
     const newSchedule = new CollectionSchedule({
       report_id: report_id || null,
@@ -55,7 +88,57 @@ router.post("/", protect, async (req, res) => {
   }
 });
 
-// PATCH update schedule status (Assigned -> In Progress -> Completed)
+// POST create a schedule directly from a report
+// This connects the map Assign action to the schedule completion loop
+router.post("/from-report/:reportId", protect, async (req, res) => {
+  try {
+    const { team_id, scheduled_date, scheduled_time, waste_category, status_note } = req.body;
+
+    const report = await WasteReport.findById(req.params.reportId);
+    if (!report) return res.status(404).json({ error: "Report not found" });
+
+    // Check if there is already an active schedule for this report
+    const existing = await CollectionSchedule.findOne({
+      report_id: report._id,
+      schedule_status: { $in: ["Assigned", "In Progress"] },
+    });
+    if (existing) {
+      return res.status(400).json({
+        error: "An active schedule already exists for this report",
+      });
+    }
+
+    // Create the schedule linked to this report
+    const newSchedule = new CollectionSchedule({
+      report_id: report._id,
+      point_id: report.point_id,
+      team_id,
+      scheduled_date: scheduled_date || new Date(),
+      scheduled_time: scheduled_time || "09:00",
+      waste_category: waste_category || report.issue_type,
+      schedule_status: "Assigned",
+      status_note: status_note || "",
+    });
+
+    await newSchedule.save();
+
+    // Also update the report status and assigned team
+    report.status = "Assigned";
+    report.assigned_team_id = team_id;
+    await report.save();
+
+    res.status(201).json({
+      message: "Schedule created from report",
+      schedule: newSchedule,
+      report,
+    });
+  } catch (err) {
+    console.log("CREATE FROM REPORT ERROR:", err);
+    res.status(500).json({ error: err.message || "Failed to create schedule from report" });
+  }
+});
+
+// PATCH update schedule status
 router.patch("/:id/status", protect, async (req, res) => {
   try {
     const { schedule_status, status_note } = req.body;
@@ -69,7 +152,6 @@ router.patch("/:id/status", protect, async (req, res) => {
 
     schedule.schedule_status = schedule_status;
 
-    // Save the editable explanation note if provided
     if (typeof status_note === "string") {
       schedule.status_note = status_note;
     }
@@ -87,7 +169,7 @@ router.patch("/:id/status", protect, async (req, res) => {
   }
 });
 
-// PATCH complete a schedule (auto-resolves linked report and updates point status)
+// PATCH complete a schedule
 router.patch("/:id/complete", protect, async (req, res) => {
   try {
     const { status_note } = req.body;
@@ -103,7 +185,6 @@ router.patch("/:id/complete", protect, async (req, res) => {
     }
     await schedule.save();
 
-    // 1. Auto-resolve linked report
     if (schedule.report_id) {
       await WasteReport.findByIdAndUpdate(schedule.report_id, {
         status: "Resolved",
@@ -113,7 +194,6 @@ router.patch("/:id/complete", protect, async (req, res) => {
       });
     }
 
-    // 2. Recalculate collection point status
     const activeReports = await WasteReport.countDocuments({
       point_id: schedule.point_id,
       status: { $in: ["Pending", "Assigned"] },
@@ -135,8 +215,7 @@ router.patch("/:id/complete", protect, async (req, res) => {
   }
 });
 
-// PATCH manual resolve schedule (for neglected jobs)
-// Lets an admin manually complete a schedule and resolve its report with an explanation
+// PATCH manual resolve schedule
 router.patch("/:id/manual-resolve", protect, async (req, res) => {
   try {
     const { status_note } = req.body;
